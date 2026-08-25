@@ -98,6 +98,7 @@ PowerShell 7+ and the Microsoft Graph SDK are needed for weeks 3 onward:
 
 ```powershell
 Install-Module Microsoft.Graph.Authentication, Microsoft.Graph.Users,
-               Microsoft.Graph.Groups, Microsoft.Graph.Identity.DirectoryManagement `
+               Microsoft.Graph.Groups, Microsoft.Graph.Identity.DirectoryManagement,
+               Microsoft.Graph.Identity.Governance `
                -Scope CurrentUser
 ```

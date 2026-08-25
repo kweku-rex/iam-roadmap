@@ -62,6 +62,18 @@ if ($dynamic) {
 
 # --- 3. directory role -----------------------------------------------------
 if ($RoleAssigneeUpn) {
+    if (-not (Get-Command Get-MgRoleManagementDirectoryRoleDefinition -ErrorAction SilentlyContinue)) {
+        throw @'
+Role assignment needs the governance module, which is separate from DirectoryManagement.
+
+    Install-Module Microsoft.Graph.Identity.Governance -Scope CurrentUser -Force
+
+The roleManagement/directory API (unifiedRoleAssignment) lives there, not in
+Microsoft.Graph.Identity.DirectoryManagement. It is the modern API and the one
+PIM builds on, which is why this script uses it rather than the older
+directoryRoles cmdlets.
+'@
+    }
     $principal = Get-MgUser -Filter "userPrincipalName eq '$RoleAssigneeUpn'"
     $roleDef   = Get-MgRoleManagementDirectoryRoleDefinition -Filter "displayName eq '$RoleToAssign'"
 
@@ -83,7 +95,7 @@ if ($RoleAssigneeUpn) {
 Write-Host ''
 Write-Host 'Dynamic membership can take several minutes to evaluate.'
 Write-Host 'Check with:'
-Write-Host "  Get-MgGroupMember -GroupId $($dynamic.Id) | ForEach-Object { \$_.AdditionalProperties.displayName }"
+Write-Host "  Get-MgGroupMember -GroupId $($dynamic.Id) | ForEach-Object { `$_.AdditionalProperties.displayName }"
 Write-Host ''
 Write-Host 'If it stays empty for more than ~15 minutes, check in this order:'
 Write-Host '  1. Is Entra ID P1/P2 still active? (an expired trial fails silently)'
