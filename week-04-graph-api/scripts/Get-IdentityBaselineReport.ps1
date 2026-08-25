@@ -36,16 +36,53 @@ param(
 $ErrorActionPreference = 'Stop'
 
 # --- connect ---------------------------------------------------------------
-if ($PfxPath) {
-    if (-not (Test-Path $PfxPath)) { throw "Certificate not found at $PfxPath" }
-    $cert = Get-PfxCertificate -FilePath $PfxPath
-    Connect-MgGraph -ClientId $ClientId -TenantId $TenantId -Certificate $cert -NoWelcome
+try {
+    if ($PfxPath) {
+        if (-not (Test-Path $PfxPath)) { throw "Certificate not found at $PfxPath" }
+        $cert = Get-PfxCertificate -FilePath $PfxPath
+        Write-Host "Presenting certificate : $($cert.Thumbprint)"
+        Connect-MgGraph -ClientId $ClientId -TenantId $TenantId -Certificate $cert -NoWelcome -ErrorAction Stop
+    }
+    elseif ($CertificateThumbprint) {
+        Connect-MgGraph -ClientId $ClientId -TenantId $TenantId -CertificateThumbprint $CertificateThumbprint -NoWelcome -ErrorAction Stop
+    }
+    else {
+        throw 'Pass either -PfxPath (macOS/Linux) or -CertificateThumbprint (Windows).'
+    }
 }
-elseif ($CertificateThumbprint) {
-    Connect-MgGraph -ClientId $ClientId -TenantId $TenantId -CertificateThumbprint $CertificateThumbprint -NoWelcome
-}
-else {
-    throw 'Pass either -PfxPath (macOS/Linux) or -CertificateThumbprint (Windows).'
+catch {
+    $detail = $_.Exception.InnerException.Message
+    if (-not $detail) { $detail = $_.Exception.Message }
+
+    Write-Host ''
+    Write-Host 'AUTHENTICATION FAILED' -ForegroundColor Red
+    Write-Host $detail
+    Write-Host ''
+
+    switch -Regex ($detail) {
+        'AADSTS700027' {
+            Write-Host 'AADSTS700027 - Entra does not hold this certificate for this app.' -ForegroundColor Yellow
+            Write-Host 'Upload the .cer under App registrations > your app > Certificates & secrets'
+            Write-Host '> Certificates tab, then confirm the thumbprint printed above appears in that table.'
+        }
+        'AADSTS700016|AADSTS90002' {
+            Write-Host 'The client ID or tenant ID does not resolve. Check both on the app Overview page.' -ForegroundColor Yellow
+        }
+        'AADSTS7000215' {
+            Write-Host 'Entra expected a client secret rather than a certificate for this app.' -ForegroundColor Yellow
+        }
+        'AADSTS9002346' {
+            Write-Host 'AADSTS9002346 - this app registration is scoped to personal Microsoft accounts.' -ForegroundColor Yellow
+            Write-Host 'signInAudience decides who can ever get a token for the app. A consumer-scoped'
+            Write-Host 'app has no organisational directory behind it, so it cannot hold application'
+            Write-Host 'permissions over your users. Set Supported account types to single-tenant under'
+            Write-Host 'Authentication, or delete and recreate the registration with the right type.'
+        }
+        default {
+            Write-Host 'No known AADSTS code matched - read the message above for the reason.' -ForegroundColor Yellow
+        }
+    }
+    throw
 }
 
 # --- prove it is app-only --------------------------------------------------
@@ -68,10 +105,39 @@ Delegated context means it has not actually been proven.
 Write-Host ''
 Write-Host 'Reading users...'
 
-$users = Get-MgUser -All -Property @(
-    'id','displayName','userPrincipalName','department','jobTitle',
-    'accountEnabled','createdDateTime','signInActivity'
-)
+try {
+    $users = Get-MgUser -All -Property @(
+        'id','displayName','userPrincipalName','department','jobTitle',
+        'accountEnabled','createdDateTime','signInActivity'
+    ) -ErrorAction Stop
+}
+catch {
+    Write-Host ''
+    Write-Host 'AUTHORIZATION FAILED' -ForegroundColor Red
+    Write-Host $_.Exception.Message
+    Write-Host ''
+    if ($_.Exception.Message -match 'Authorization_RequestDenied|Forbidden|403') {
+        Write-Host 'The app authenticated but is not permitted to read users.' -ForegroundColor Yellow
+        Write-Host ''
+        Write-Host 'On the app registration you need three APPLICATION permissions (not'
+        Write-Host 'delegated), each showing "Granted for <tenant>":'
+        Write-Host '    User.Read.All'
+        Write-Host '    GroupMember.Read.All'
+        Write-Host '    AuditLog.Read.All'
+        Write-Host ''
+        Write-Host 'An empty Scopes line above is the tell - app-only lists granted app roles there.'
+    }
+    Write-Host ''
+    Write-Host 'No report written. An empty report is worse than none: a zero-row access review'
+    Write-Host 'reads as a clean bill of health when it actually means you could not read anything.'
+    Disconnect-MgGraph | Out-Null
+    throw
+}
+
+if (-not $users -or @($users).Count -eq 0) {
+    Disconnect-MgGraph | Out-Null
+    throw 'Query returned zero users. Refusing to write an empty report.'
+}
 
 Write-Host "  $($users.Count) users"
 Write-Host 'Resolving group membership...'
