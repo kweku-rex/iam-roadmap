@@ -1,0 +1,13 @@
+# Never commit lab credentials or exported tenant data
+out/
+*.pfx
+*.key
+*.pem
+*.p12
+credentials*
+*-passwords.csv
+.env
+.DS_Store
+
+# PowerShell / tooling
+*.log

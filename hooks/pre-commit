@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Pre-commit hook: block secrets before they reach a public repo.
+# Install:  cp hooks/pre-commit .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit
+set -euo pipefail
+
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "gitleaks not installed. brew install gitleaks   (or see https://github.com/gitleaks/gitleaks)"
+  exit 1
+fi
+
+echo "gitleaks: scanning staged changes..."
+gitleaks protect --staged --redact --verbose
+echo "gitleaks: clean."
